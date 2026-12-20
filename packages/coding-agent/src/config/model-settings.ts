@@ -158,6 +158,13 @@ export const cfgEnabledModels = register({
 	pathScoped: { valuesKey: "models" },
 });
 
+export const cfgHiddenModels = register({
+	id: "hiddenModels",
+	type: "array",
+	default: EMPTY_STRING_ARRAY,
+	pathScoped: { valuesKey: "models" },
+});
+
 export const cfgDisabledProviders = register({
 	id: "disabledProviders",
 	type: "array",

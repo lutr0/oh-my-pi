@@ -6,7 +6,7 @@ import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import type { ModelKind } from "@oh-my-pi/pi-catalog/types";
 import type { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { cfgCycleOrder, cfgModelPresets } from "@oh-my-pi/pi-coding-agent/config/model-settings";
+import { cfgCycleOrder, cfgHiddenModels, cfgModelPresets } from "@oh-my-pi/pi-coding-agent/config/model-settings";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { ModelHubCallbacks } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/model-hub";
 import { SelectorController } from "@oh-my-pi/pi-coding-agent/modes/controllers/selector-controller";
@@ -204,6 +204,51 @@ describe("ModelHub", () => {
 		vi.useRealTimers();
 		resetProviderAutoRefreshGuard();
 		for (const hub of openHubs.splice(0)) hub.dispose();
+	});
+
+	test("hiddenModels filters provider routes, counts and signed-out previews, not role assignments", () => {
+		const gpt = makeModel("gateway", "openai/gpt-5.5");
+		const claude = makeModel("gateway", "anthropic/claude-opus");
+		const keep = makeModel("gateway", "other/chat");
+		const direct = makeModel("other", gpt.id);
+		const locked = makeModel("locked", "chat");
+		const models = [gpt, claude, keep, direct];
+		const settings = Settings.isolated({
+			hiddenModels: ["gateway/openai/gpt-*", "GATEWAY/anthropic/**", "locked/hidden"],
+			modelRoles: { default: "gateway/openai/gpt-5.5" },
+		});
+		const registry = makeRegistry(() => models, {
+			getAll: () => [...models, locked, makeModel("locked", "hidden")],
+		});
+		const source = createModelBrowserSource(settings);
+		const hub = new ModelHubState(source, registry, [], {
+			onAssign: vi.fn(),
+			onUnassign: vi.fn(),
+			onCancel: vi.fn(),
+		});
+		try {
+			expect(hub.roles.default?.model).toBe(gpt);
+			expect(hub.entries.find(entry => entry.providerId === "gateway")?.annotation).toBe("1");
+			expect(hub.lockedCatalog(hub.entries.find(entry => entry.providerId === "locked")!)).toEqual([locked]);
+			hub.browser.editQuery({ text: "gateway/", cursor: 8 });
+			expect(hub.browser.visible.flatMap(row => (isSeparator(row) ? [] : [row.model]))).toEqual([keep]);
+			expect(buildSessionModelScope(source, registry, []).items.map(item => item.model)).toContain(direct);
+			cfgHiddenModels.override(settings, []);
+			expect(buildSessionModelScope(source, registry, []).items.map(item => item.model)).toContain(gpt);
+		} finally {
+			hub.dispose();
+		}
+	});
+
+	test("hiding the only scoped chat model never promotes a kind runner into the session picker", () => {
+		const source = createModelBrowserSource(Settings.isolated({ hiddenModels: ["test/chat-model"] }));
+		const scope = buildSessionModelScope(
+			source,
+			makeRegistry(() => [CHAT, IMAGE, MODEL_A]),
+			[CHAT],
+		);
+		expect(scope.items).toEqual([]);
+		expect(scope.availableItems.map(item => item.model)).toEqual([IMAGE]);
 	});
 
 	test("scoped browser ranking and catalog-wide provider counts match independent searches on every edit", () => {
@@ -1120,6 +1165,17 @@ describe("ModelHub", () => {
 			expect(screen(hub)).toContain("All available models");
 			press(hub, LEFT, DOWN); // sidebar: DOWN hops to the first provider
 			expect(screen(hub)).toContain("prov-a ·");
+		});
+
+		test("hiding every model keeps a signed-out discoverable provider locked", () => {
+			const { hub, onLoginRequest } = createHub([makeModel("anthropic", "claude-locked-test")], {
+				settings: { hiddenModels: ["anthropic/**"] },
+				registry: { getAvailable: () => [], getDiscoverableProviders: () => ["anthropic"] },
+			});
+			press(hub, DOWN);
+			expectText(screen(hub), ["Anthropic has no credentials configured"], ["claude-locked-test"]);
+			press(hub, ENTER);
+			expect(onLoginRequest).toHaveBeenCalledWith("anthropic");
 		});
 
 		test("catalog providers without credentials appear locked and forward to login", () => {

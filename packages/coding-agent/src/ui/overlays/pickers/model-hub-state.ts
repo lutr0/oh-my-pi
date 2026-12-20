@@ -41,6 +41,7 @@ import {
 	type ResolvedModelRoleValue,
 	type RoleAssignments,
 	scopedRolePool,
+	type SessionModelScope,
 } from "../../../modes/view-model/overlays/model-browser";
 import { type FrontierChart, frontierChart } from "../../../modes/view-model/overlays/model-frontier";
 import type {
@@ -234,6 +235,7 @@ export class ModelHubState {
 	#roles: RoleAssignments = {};
 	readonly #searchIndex = new ModelSearchIndex();
 	#availableItems: ModelBrowserItem[] = [];
+	#catalogModels: readonly Model[] = [];
 	#recentItems: ModelBrowserItem[] = [];
 	#recentSelectors: ReadonlySet<string> = new Set();
 	#candidateItems: ModelBrowserItem[] = [];
@@ -663,7 +665,7 @@ export class ModelHubState {
 	/** Catalog models of a signed-out provider (none in a --models scope). */
 	lockedCatalog(entry: SidebarEntry): Model[] {
 		if (this.scoped) return [];
-		return this.registry.getAll("all").filter(model => model.provider === entry.providerId);
+		return this.#catalogModels.filter(model => model.provider === entry.providerId);
 	}
 
 	/** A strip chip's spans (`symbol` resolves glyphs: the theme's in the terminal). */
@@ -725,7 +727,8 @@ export class ModelHubState {
 			if (this.#recentItems.length >= RECENT_LIMIT) break;
 		}
 		this.#recentSelectors = new Set(this.#recentItems.map(item => item.selector));
-		this.#buildSidebar(scope.catalogModels, scope.availableItems);
+		this.#catalogModels = scope.catalogModels;
+		this.#buildSidebar(scope);
 		// A background rebuild keeps the focused entry's screen row (or its nearest survivor's).
 		if (anchor.index >= 0) {
 			const survivor = this.#entries.findIndex(entry => entry.id === anchor.id);
@@ -742,7 +745,7 @@ export class ModelHubState {
 		this.#bump();
 	}
 
-	#buildSidebar(allModels: ReadonlyArray<Model>, availableItems: ReadonlyArray<ModelBrowserItem>): void {
+	#buildSidebar({ catalogModels, availableItems, unfiltered }: SessionModelScope): void {
 		let disabled: ReadonlySet<string>;
 		try {
 			disabled = new Set(this.source.disabledProviders);
@@ -750,9 +753,13 @@ export class ModelHubState {
 			disabled = new Set();
 		}
 		const available = new Map<string, number>();
-		for (const item of availableItems) available.set(item.provider, (available.get(item.provider) ?? 0) + 1);
 		const catalog = new Map<string, number>();
-		for (const model of allModels) catalog.set(model.provider, (catalog.get(model.provider) ?? 0) + 1);
+		if (unfiltered) {
+			for (const model of unfiltered.roleModels) available.set(model.provider, 0);
+			for (const model of unfiltered.allModels) catalog.set(model.provider, 0);
+		}
+		for (const item of availableItems) available.set(item.provider, (available.get(item.provider) ?? 0) + 1);
+		for (const model of catalogModels) catalog.set(model.provider, (catalog.get(model.provider) ?? 0) + 1);
 
 		const unlocked = new Set<string>(available.keys());
 		const locked = new Set<string>();

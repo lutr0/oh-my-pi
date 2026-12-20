@@ -1139,6 +1139,7 @@ Related settings:
 
 - `modelRoles` (record)
 - `enabledModels` (scoped pattern list)
+- `hiddenModels` (picker-only selector globs)
 - `modelProviderOrder` (provider precedence when equivalent concrete choices share an id)
 - `providers.kimiApiFormat` (`auto|openai|anthropic`; `auto` follows server-declared model metadata)
 - `providers.openaiWebsockets` (`auto|off|on` websocket preference for OpenAI Codex transport)
@@ -1151,7 +1152,27 @@ accept exact selectors, globs, and fuzzy matches. The resulting scope restricts 
 (Ctrl+P cycling, the startup model, chat roles in `/model`); judge, search, image, and speech
 models stay available for their roles, so entries naming them are accepted but have no effect.
 
-`enabledModels` and `disabledProviders` entries may also be scoped to a path prefix:
+### Hiding models in pickers
+
+To hide duplicate routes from `/model`, the session picker and model mention suggestions,
+set `hiddenModels` in `config.yml`. For example, keep a gateway's other models (including
+new ones) and the same models served directly:
+
+```yaml
+hiddenModels:
+   - "gateway/**/gpt-*"
+   - "gateway/**/claude-*"
+   - "gateway/anthropic/**"
+```
+
+Patterns match the full `provider/modelId` case-insensitively, across all model kinds.
+`*` matches within one path segment; `**` crosses slashes. Leading `!` patterns are ignored.
+This only hides rows. Existing role assignments and quick roles still work, and discovery,
+`omp models`, explicit `--model` selections, cycling and fallbacks are unchanged.
+
+### Path-scoped models and providers
+
+`enabledModels`, `hiddenModels` and `disabledProviders` entries may also be scoped to a path prefix:
 
 ```yaml
 enabledModels:
@@ -1166,7 +1187,7 @@ disabledProviders:
         - anthropic
 ```
 
-String entries apply everywhere. Scoped entries apply when the current working directory is the configured path or one of its subdirectories. Use `path`, `paths`, `pathPrefix`, or `pathPrefixes`; use `models` for `enabledModels`, `providers` for either provider setting, or `values` for any of them.
+String entries apply everywhere. Scoped entries apply when the current working directory is the configured path or one of its subdirectories. Use `path`, `paths`, `pathPrefix`, or `pathPrefixes`; use `models` for `enabledModels` or `hiddenModels`, `providers` for `disabledProviders`, or `values` for any of them.
 
 ## `/model` and `omp models`
 

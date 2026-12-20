@@ -117,6 +117,8 @@ export interface ModelBrowserSource extends ModelRoleLookup {
 	readonly preferences?: object;
 	readonly defaultThinkingLevel: string;
 	readonly modelProviderOrder: readonly string[];
+	/** Provider-qualified globs that hide concrete picker rows, not role assignments. */
+	readonly hiddenModels?: readonly string[];
 	readonly knownRoleIds: readonly string[];
 	readonly mruOrder: readonly string[];
 	readonly modelPerf: ReadonlyMap<string, ModelBrowserPerf>;
@@ -550,8 +552,10 @@ export interface SessionModelScope {
 	items: ModelBrowserItem[];
 	/** All available kinds, including runners for the hub's kind-specific roles. */
 	availableItems: ModelBrowserItem[];
-	/** The full or scoped catalog, including models the hub shows under locked providers. */
+	/** Visible catalog models, including those the hub shows under locked providers. */
 	catalogModels: readonly Model[];
+	/** Preserve provider membership and sign-in state even when every row is hidden. */
+	unfiltered?: Pick<SessionModelScopeInputs, "allModels" | "roleModels">;
 	roles: RoleAssignments;
 	mruOrder: ReadonlyArray<string>;
 	error: string | undefined;
@@ -598,18 +602,41 @@ function* scopeFromInputs(
 ): Generator<void, SessionModelScope, undefined> {
 	const { allModels, roleModels, scoped, mruOrder, error } = inputs;
 	const roles = yield* roleAssignmentsWork(settings, allModels, roleModels);
-	const availableItems = buildBrowserItems(roleModels);
+	// Resolve roles against the original pools: hiding a row must not change the reported assignment.
+	let visible = roleModels;
+	let catalogModels = allModels;
+	const hidden = settings.hiddenModels;
+	if (hidden?.length) {
+		const patterns = hidden
+			.filter(pattern => !pattern.startsWith("!"))
+			.map(pattern => new Bun.Glob(pattern.toLowerCase()));
+		const show = (model: Model): boolean => {
+			const selector = `${model.provider}/${model.id}`.toLowerCase();
+			return !patterns.some(pattern => pattern.match(selector));
+		};
+		visible = roleModels.filter(show);
+		catalogModels = allModels === roleModels ? visible : allModels.filter(show);
+	}
+	const availableItems = buildBrowserItems(visible);
 	yield;
 	sortModelItems(availableItems, { roles, mruOrder });
 	let items = availableItems;
 	if (!scoped) {
 		items = availableItems.filter(item => modelKind(item.model) === "chat");
-	} else if (scoped.length !== availableItems.length) {
+	} else if (scoped.length !== roleModels.length) {
 		// scopedRolePool appended non-chat runners; only explicit entries are session picks.
 		const listed = new Set(scoped);
 		items = availableItems.filter(item => listed.has(item.model));
 	}
-	return { items, availableItems, catalogModels: allModels, roles, mruOrder, error };
+	return {
+		items,
+		availableItems,
+		catalogModels,
+		unfiltered: hidden?.length ? { allModels, roleModels } : undefined,
+		roles,
+		mruOrder,
+		error,
+	};
 }
 
 /** Whether two lists hold the same elements (by identity), in order. */

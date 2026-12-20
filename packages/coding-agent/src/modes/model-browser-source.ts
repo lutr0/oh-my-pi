@@ -7,6 +7,7 @@ import { describeModelCompactionPoint } from "../session/model-compaction-thresh
 import {
 	cfgCycleOrder,
 	cfgDisabledProviders,
+	cfgHiddenModels,
 	cfgModelProviderOrder,
 	cfgModelRoleStorage,
 } from "../config/model-settings";
@@ -31,6 +32,9 @@ export function createModelBrowserSource(
 		preferences: settings,
 		get defaultThinkingLevel() {
 			return cfgDefaultThinkingLevel.get(settings);
+		},
+		get hiddenModels() {
+			return cfgHiddenModels.get(settings);
 		},
 		get modelProviderOrder() {
 			return cfgModelProviderOrder.get(settings);
